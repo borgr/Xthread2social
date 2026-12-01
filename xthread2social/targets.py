@@ -6,16 +6,18 @@ of a half-published thread.
 """
 import time
 
+from .mentions import swap
 from .media import fetch_photo, fetch_video, photos_of, shrink, video_of
-from .textutil import (LIMIT, MASTODON_LIMIT, build_richtext, chunk_for_bluesky,
-                       chunk_text, glen, mastodon_eff)
+from .textutil import (LIMIT, MASTODON_LIMIT, build_richtext_with_mentions,
+                       chunk_for_bluesky, chunk_text, glen, mastodon_eff)
 
 
 class PostError(Exception):
     """A target failed. Anything already published stays in the ledger."""
 
 
-def render(thread, limit_kind="bluesky", attribution="", credit="", note="", videos=True):
+def render(thread, limit_kind="bluesky", attribution="", credit="", note="", videos=True,
+           mentions=None):
     """Thread -> list of {text, tweet} units, one per post, in order.
 
     A tweet longer than the target's cap becomes several consecutive posts; images ride
@@ -34,15 +36,28 @@ def render(thread, limit_kind="bluesky", attribution="", credit="", note="", vid
     opening tweet to split into an extra post wins. If none of them fits, the shortest is
     used anyway and the opening tweet splits - the credit always appears on the first post,
     because a reader who meets the thread there is the one who needs to know whose it is.
+
+    `mentions` (lowercase X handle -> mentions.Match or None) rewrites resolved @handles to
+    their Bluesky handles before splitting, so the split counts the text that is posted, and
+    each Bluesky unit carries `dids` (handle -> DID) for the handles its text mentions.
+    Other targets ignore it.
     """
+    to_bsky = {x: m.handle for x, m in (mentions or {}).items()
+               if m} if limit_kind == "bluesky" else {}
+    dids = {m.handle: m.did for m in (mentions or {}).values() if m}
+    if to_bsky:
+        note = swap(note, to_bsky)
+        attribution = swap(attribution, to_bsky)
+        credit = swap(credit, to_bsky) if isinstance(credit, str) else [
+            swap(c, to_bsky) for c in credit]
     forms = [credit] if isinstance(credit, str) else list(credit)
     units = []
     for i, t in enumerate(thread.tweets):
-        text = t.text
+        text = swap(t.text, to_bsky)
         if i == 0 and note.strip():
             text = f"{note.strip()}\n\n{text}"
         if t.quoted:
-            text = f"{text}\n\n> {t.quoted}"
+            text = f"{text}\n\n> {swap(t.quoted, to_bsky)}"
         last = i == len(thread.tweets) - 1
         reserve = len(attribution) if (last and attribution) else 0
 
@@ -72,7 +87,9 @@ def render(thread, limit_kind="bluesky", attribution="", credit="", note="", vid
             first = j == 0
             units.append({"text": c, "tweet": t,
                           "images": photos_of(t) if first else [],
-                          "video": (video_of(t) if videos else None) if first else None})
+                          "video": (video_of(t) if videos else None) if first else None,
+                          "dids": {h: d for h, d in dids.items() if f"@{h}" in c}
+                          if to_bsky else {}})
     return units
 
 
@@ -156,7 +173,7 @@ class Bluesky:
                 continue
             reply = (models.AppBskyFeedPost.ReplyRef(parent=parent_ref, root=root_ref)
                      if parent_ref is not None else None)
-            tb = build_richtext(u["text"], client_utils)
+            tb = build_richtext_with_mentions(u["text"], client_utils, u.get("dids"))
             resp = self.client.send_post(tb, reply_to=reply, embed=u.get("embed"))
             ref = models.create_strong_ref(resp)
             root_ref = root_ref or ref

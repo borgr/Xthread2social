@@ -37,6 +37,7 @@ class Tweet:
     quoted: str = ""               # "@handle: text" of a quoted tweet, if any
     reply_to: str = ""
     reply_count: int = 0
+    names: dict = field(default_factory=dict)  # X handle -> display name, for every @ it shows
 
     @property
     def url(self):

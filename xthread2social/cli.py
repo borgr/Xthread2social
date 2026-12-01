@@ -98,6 +98,78 @@ def credit_for(thread, args):
             f"\n\n\U0001F501 @{h}"]
 
 
+def mention_names(thread):
+    """X handle -> display name for every @handle the Bluesky posts would carry.
+
+    Covers the tweets, quotes, and the author (named by the credit and closing lines); the
+    note's handles are added by mention_map. A handle the payload gave no name for still
+    gets the same-handle check.
+    """
+    from .mentions import mentioned
+    lower = {}
+    for t in thread.tweets:
+        for h, n in (t.names or {}).items():
+            if n or h.lower() not in lower:
+                lower[h.lower()] = (h, n)
+    texts = [t.text for t in thread.tweets] + [t.quoted for t in thread.tweets]
+    texts.append(f"@{thread.author}")
+    out = {}
+    for text in texts:
+        for h in mentioned(text):
+            k, n = lower.get(h.lower(), (h, ""))
+            out.setdefault(k, n)
+    return out
+
+
+def mention_map(thread, args, resolver=None):
+    """Lowercase X handle -> mentions.Match or None, for the Bluesky posts.
+
+    Empty when Bluesky is not a target or `--no-mentions` is set. Your own X handles map to
+    your own Bluesky account (ATPROTO_HANDLE) without any guessing.
+    """
+    if "bluesky" not in args.to or getattr(args, "no_mentions", False):
+        return {}
+    from .mentions import Resolver
+    me = config.get("ATPROTO_HANDLE", "").lstrip("@")
+    names = mention_names(thread)
+    names.update({h: n for h, n in _note_handles(args).items()
+                  if h.lower() not in {k.lower() for k in names}})
+    if resolver is None:
+        resolver = Resolver(extra={h: me for h in _my_handles()} if me else None)
+    return resolver.resolve_all(names)
+
+
+def saved_mentions(ledger, thread, mmap):
+    """The mapping a thread was first published with, so a resume splits the same way.
+
+    Mentions change the length of the text, and a resume skips the posts already counted in
+    the ledger - if a re-run resolved a handle differently (the lookup was down, a cache entry
+    expired), every later post would shift. The first publish stores its mapping; a resumed
+    one reads it back instead of asking again.
+    """
+    from .mentions import Match
+    key = f"{thread.root_id}:mentions"
+    start, _ = ledger.done(thread.root_id, "bluesky")
+    if start and key in ledger.data:
+        return {x: (Match(*v, "saved") if v else None) for x, v in ledger.data[key].items()}
+    ledger.data[key] = {x: ([m.handle, m.did] if m else None) for x, m in mmap.items()}
+    ledger.save()
+    return mmap
+
+
+def _note_handles(args):
+    from .mentions import mentioned
+    return {h: "" for h in mentioned(getattr(args, "note", "") or "")}
+
+
+def print_mentions(mmap):
+    for x, m in mmap.items():
+        if m:
+            print(f"  [mention] @{x} -> @{m.handle} ({m.how})")
+        else:
+            print(f"  [mention] @{x}: no Bluesky match, left as text")
+
+
 def ask_alt(thread):
     """Prompt for alt text per image and video (X's syndication payload has none)."""
     for t in thread.tweets:
@@ -134,10 +206,12 @@ def preview(thread, args):
           f"{media_summary(thread)} -> {thread.source_url}")
     for w in thread.warnings:
         print(f"  [warn] {w}")
+    mmap = mention_map(thread, args)
+    print_mentions(mmap)
     for kind in args.to:
         units = render(thread, kind, attribution_for(thread, args), credit_for(thread, args),
                        note=getattr(args, "note", "") or "",
-                       videos=not getattr(args, "no_video", False))
+                       videos=not getattr(args, "no_video", False), mentions=mmap)
         print(f"\n--- {kind}: {len(units)} post(s) ---")
         for i, u in enumerate(units, 1):
             print(f"{i:>2}. ({len(u['text'])} chars){_unit_media(u)}\n{u['text']}\n")
@@ -151,10 +225,13 @@ def publish(thread, args, targets):
 def _publish_locked(thread, args, targets):
     ledger = Ledger()
     failures = []
+    mmap = mention_map(thread, args)
+    if mmap:
+        mmap = saved_mentions(ledger, thread, mmap)
     for tgt in targets:
         units = render(thread, tgt.name, attribution_for(thread, args),
                        credit_for(thread, args), note=getattr(args, "note", "") or "",
-                       videos=not getattr(args, "no_video", False))
+                       videos=not getattr(args, "no_video", False), mentions=mmap)
         start, refs = ledger.done(thread.root_id, tgt.name)
         if start >= len(units):
             print(f"[{tgt.name}] already complete ({start} posts) - nothing to do")
@@ -204,6 +281,9 @@ def main(argv=None):
     ap.add_argument("--no-video", action="store_true",
                     help="post the text without the video or GIF, for when a target rejects "
                          "it or it is too large")
+    ap.add_argument("--no-mentions", action="store_true",
+                    help="leave @handles as written on Bluesky instead of looking up each "
+                         "person's Bluesky account")
     ap.add_argument("--allow-incomplete", action="store_true",
                     help="post even though the last tweet may have a continuation")
     ap.add_argument("--all-public", action="store_true",

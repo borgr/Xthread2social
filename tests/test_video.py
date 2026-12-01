@@ -5,9 +5,12 @@ The animated-GIF payload below is hand-written, since X serves GIFs in the same 
 no `duration_millis`.
 """
 import json
+import os
 import pathlib
 import unittest
 from unittest import mock
+
+os.environ.setdefault("XTHREAD2SOCIAL_NO_LOOKUP", "1")   # no Bluesky lookups in tests
 
 from xthread2social import media as media_mod
 from xthread2social.media import VIDEO_CAP, best_variant, fetch_sized, video_of

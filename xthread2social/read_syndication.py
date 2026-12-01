@@ -197,6 +197,23 @@ def _quoted_of(d, note_fetcher=fetch_note):
     return f"@{(q.get('user') or {}).get('screen_name', '?')}: {qtext}"
 
 
+def _names_of(d):
+    """X handle -> display name for the author, everyone mentioned, and a quoted author.
+
+    The display name is what lets a mention be matched to a Bluesky account by name.
+    """
+    out = {}
+    note = d.get("note_tweet") if isinstance(d.get("note_tweet"), dict) else {}
+    for ents in ((note or {}).get("entity_set") or {}, d.get("entities") or {}):
+        for m in ents.get("user_mentions") or []:
+            if m.get("screen_name"):
+                out.setdefault(m["screen_name"], m.get("name") or "")
+    for u in (d.get("user") or {}, (d.get("quoted_tweet") or {}).get("user") or {}):
+        if u.get("screen_name"):
+            out[u["screen_name"]] = u.get("name") or out.get(u["screen_name"], "")
+    return out
+
+
 def to_tweet(d, note_fetcher=fetch_note):
     text, links = _text_of(d, note_fetcher=note_fetcher)
     return Tweet(
@@ -208,6 +225,7 @@ def to_tweet(d, note_fetcher=fetch_note):
         quoted=_quoted_of(d, note_fetcher=note_fetcher),
         reply_to=d.get("in_reply_to_status_id_str") or "",
         reply_count=int(d.get("conversation_count") or 0),
+        names=_names_of(d),
     )
 
 

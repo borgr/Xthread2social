@@ -1,9 +1,12 @@
 """CLI wiring: preview must never publish on its own."""
 import io
 import json
+import os
 import pathlib
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+
+os.environ.setdefault("XTHREAD2SOCIAL_NO_LOOKUP", "1")   # no Bluesky lookups in tests
 
 from xthread2social.cli import main
 

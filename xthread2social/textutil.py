@@ -191,3 +191,31 @@ def chunk_for_bluesky(text, reserve=0, limit=None):
             return chunks
         limit -= 20
     return [c[:280] for c in chunks]
+
+
+def build_richtext_with_mentions(chunk, client_utils, dids=None):
+    """build_richtext, plus a mention facet for each `@handle` in `dids` (handle -> DID).
+
+    Without the facet a Bluesky handle in a post is plain text: no link, no notification.
+    A mention inside a URL is left to the URL.
+    """
+    if not dids:
+        return build_richtext(chunk, client_utils)
+    spans = [(m.start(), m.end(), "url", m.group(0)) for m in URL_RE.finditer(chunk)]
+    names = "|".join(re.escape(h) for h in sorted(dids, key=len, reverse=True))
+    for m in re.finditer(rf"(?<![\w@./])@({names})(?![\w-])(?!\.\w)", chunk):
+        if not any(s <= m.start() < e for s, e, _, _ in spans):
+            spans.append((m.start(), m.end(), "mention", m.group(1)))
+    tb = client_utils.TextBuilder()
+    pos = 0
+    for s, e, kind, val in sorted(spans):
+        if s > pos:
+            tb.text(chunk[pos:s])
+        if kind == "url":
+            tb.link(display_for(val), val)
+        else:
+            tb.mention(chunk[s:e], dids[val])
+        pos = e
+    if pos < len(chunk):
+        tb.text(chunk[pos:])
+    return tb

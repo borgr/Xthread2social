@@ -124,6 +124,23 @@ must not be able to post as `colab-links`.
   in the env file (comma-separated, `@` optional); with it unset, the Bluesky handle's first
   label is used, so set it if your X and Bluesky names differ — otherwise your own threads get
   credited to you as though a stranger wrote them.
+- **Turns X @mentions into Bluesky mentions** — clickable, and they notify the person. Each
+  mentioned handle, and the author's in the credit lines, is looked up on Bluesky's public
+  AppView: `<handle>.bsky.social` if its display name matches the X one (or its bio links the
+  X account), else a search for the X display name that has exactly one matching result.
+  Anything ambiguous stays as written, since a wrong person is worse than no link; the
+  preview prints a `[mention]` line per handle saying which rule matched. Answers are cached
+  (found 30 days, not found 7). When the heuristic is wrong, or misses someone, write it down
+  once in `~/.config/xthread2social/handles`:
+
+  ```text
+  yanaiela = yanai.bsky.social
+  atticusg = -               # never link this one
+  ```
+
+  Your own X handles (`X_HANDLES`) always become `ATPROTO_HANDLE`. A resumed publish reuses
+  the mapping the thread started with, so the posts split the same way. Mastodon posts keep
+  the X handles unchanged. `--no-mentions` skips the lookup.
 
 ## Useful flags
 
@@ -132,6 +149,7 @@ must not be able to post as `colab-links`.
 | `--post` | actually publish (everything is preview-only by default) |
 | `--to bluesky` / `--to mastodon` | one target instead of both |
 | `--alt` | prompt for alt text per image and video (X's endpoint does not expose it) |
+| `--no-mentions` | leave @handles as written on Bluesky, with no lookup |
 | `--no-video` | post the text without the video or GIF, when a target rejects it |
 | `--note TEXT` | your own words above the author's text on the first post |
 | `--source-link` | on your own thread, link back to the tweet (off by default) |

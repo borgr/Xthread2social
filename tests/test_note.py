@@ -1,7 +1,10 @@
 """The note: your own words on the first post, and the cache that makes editing it cheap."""
+import os
 import tempfile
 import unittest
 from pathlib import Path
+
+os.environ.setdefault("XTHREAD2SOCIAL_NO_LOOKUP", "1")   # no Bluesky lookups in tests
 
 from xthread2social.model import Thread, Tweet
 from xthread2social.targets import render

@@ -5,6 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+os.environ.setdefault("XTHREAD2SOCIAL_NO_LOOKUP", "1")   # no Bluesky lookups in tests
+
 from xthread2social import config, serve
 
 

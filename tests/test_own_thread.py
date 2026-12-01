@@ -3,6 +3,8 @@ import os
 import unittest
 from argparse import Namespace
 
+os.environ.setdefault("XTHREAD2SOCIAL_NO_LOOKUP", "1")   # no Bluesky lookups in tests
+
 from xthread2social.cli import attribution_for, credit_for, _my_handles
 from xthread2social.read_syndication import Thread, Tweet
 

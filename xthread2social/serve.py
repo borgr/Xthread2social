@@ -20,7 +20,8 @@ import traceback
 from contextlib import redirect_stdout
 
 from . import __version__, config
-from .cli import attribution_for, build_targets, credit_for, is_mine, publish as do_publish
+from .cli import (attribution_for, build_targets, credit_for, is_mine, mention_map,
+                  publish as do_publish)
 from .ledger import DEFAULT as LEDGER_PATH
 from .ledger import Busy
 from .read_syndication import IncompleteError, ReadError, read_thread
@@ -52,8 +53,10 @@ def log(msg):
 
 class Args:
     """The subset of the CLI's argparse namespace that render/publish read."""
-    def __init__(self, to, all_public=False, no_attribution=False, note="", no_video=False):
+    def __init__(self, to, all_public=False, no_attribution=False, note="", no_video=False,
+                 no_mentions=False):
         self.to = to
+        self.no_mentions = no_mentions
         self.all_public = all_public
         self.no_attribution = no_attribution
         self.note = note
@@ -102,16 +105,19 @@ def _web_url(target, ref, handle):
 def route_preview(payload):
     thread = _thread(payload)
     args = Args(_targets_wanted(payload), no_attribution=bool(payload.get("no_attribution")),
-                note=payload.get("note", ""), no_video=bool(payload.get("no_video")))
+                note=payload.get("note", ""), no_video=bool(payload.get("no_video")),
+                no_mentions=bool(payload.get("no_mentions")))
     out = {"author": thread.author, "tweets": len(thread.tweets),
            "source_url": thread.source_url, "warnings": list(thread.warnings),
            "urls": [t.url for t in thread.tweets], "mine": is_mine(thread),
            "credited": bool(credit_for(thread, args) or attribution_for(thread, args)),
            "targets": {}}
+    mmap = mention_map(thread, args)
+    out["mentions"] = {x: (m.handle if m else None) for x, m in mmap.items()}
     index = {t.id: i + 1 for i, t in enumerate(thread.tweets)}
     for kind in args.to:
         units = render(thread, kind, attribution_for(thread, args), credit_for(thread, args),
-                       note=args.note, videos=not args.no_video)
+                       note=args.note, videos=not args.no_video, mentions=mmap)
         # A tweet longer than the target's cap becomes several posts; say so, so "1 tweet ->
         # 2 posts" reads as splitting rather than as the reader having grabbed a stray tweet.
         parts = {}
@@ -135,7 +141,8 @@ def route_publish(payload):
     thread = _thread(payload)
     args = Args(_targets_wanted(payload), all_public=bool(payload.get("all_public")),
                 no_attribution=bool(payload.get("no_attribution")),
-                note=payload.get("note", ""), no_video=bool(payload.get("no_video")))
+                note=payload.get("note", ""), no_video=bool(payload.get("no_video")),
+                no_mentions=bool(payload.get("no_mentions")))
     targets = build_targets(args)
     if not targets:
         return {"error": f"no target configured - see {config.PATH}"}

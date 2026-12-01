@@ -16,6 +16,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+os.environ.setdefault("XTHREAD2SOCIAL_NO_LOOKUP", "1")   # no Bluesky lookups in tests
+
 from xthread2social import config
 
 STUB_C = Path(__file__).parent / "fixtures/dpapi_stub.c"
